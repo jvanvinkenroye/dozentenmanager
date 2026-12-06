@@ -1,0 +1,90 @@
+name: Container-Image
+
+# Baut das Docker-Image und schiebt es in die eigene Registry auf
+# git.jv0.org (Forgejo-Packages). brujah baut nicht mehr selbst, sondern
+# zieht gepinnte Tags: dmtest und dmprod koennen dabei auf verschiedenen
+# Commits stehen.
+#
+# Tags:
+#   sha-<kurz>   jeder Build (unveraenderlich, zum Pinnen)
+#   main         letzter Stand von main
+#   X.Y.Z        bei Git-Tag vX.Y.Z
+#   YYYYMMDD     woechentlicher Neubau mit frischem Basis-Image
+#
+# Einen aelteren Commit bauen (z. B. den, der gerade auf dmprod laeuft):
+#   gh workflow run image.yml -f ref=<commit>
+#
+# Secret FORGEJO_REGISTRY_TOKEN: Forgejo-Token des Users java mit
+# Scope write:package (liegt auch im Fleet-Vault).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    # Montags 04:27 UTC: Sicherheits-Patches im Basis-Image auch ohne
+    # Code-Aenderung
+    - cron: "27 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit, Branch oder Tag (leer = ausgewaehlter Branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: git.jv0.org
+  IMAGE: git.jv0.org/java/dozentenmanager
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # Kurz-SHA des tatsaechlich gebauten Commits (bei ref-Eingabe ist das
+      # nicht github.sha)
+      - id: rev
+        run: |
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "full=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: java
+          password: ${{ secrets.FORGEJO_REGISTRY_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=sha-${{ steps.rev.outputs.short }},enable=${{ github.event_name != 'schedule' }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+            type=semver,pattern={{version}}
+            type=schedule,pattern={{date 'YYYYMMDD'}}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.rev.outputs.full }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

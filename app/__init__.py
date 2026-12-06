@@ -59,6 +59,18 @@ def create_app(config_name: str | None = None) -> Flask:
 
     app.config.from_object(get_config(config_name))
 
+    # Behind a reverse proxy remote_addr is always the proxy, so the rate
+    # limiter would put every client into one bucket. Trust X-Forwarded-*
+    # only for the configured number of proxy hops (0 = not behind a proxy,
+    # headers are ignored and cannot be spoofed).
+    proxy_hops = int(os.environ.get("PROXY_FIX_HOPS", "0"))
+    if proxy_hops > 0:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(  # type: ignore[method-assign]
+            app.wsgi_app, x_for=proxy_hops, x_proto=proxy_hops, x_host=proxy_hops
+        )
+
     # Initialize CSRF protection
     csrf.init_app(app)
 

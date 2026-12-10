@@ -171,7 +171,10 @@ def download(document_id: int) -> Any:
     try:
         document = service.get_document(document_id)
 
-        file_path = Path(document.file_path)
+        # file_path ist relativ zum Arbeitsverzeichnis gespeichert
+        # ("uploads/..."); send_file loest relative Pfade aber gegen
+        # app.root_path (das Paketverzeichnis) auf -> vorher absolut machen.
+        file_path = Path(document.file_path).resolve()
         if not file_path.exists():
             flash("Datei nicht gefunden auf dem Server.", "error")
             return redirect(url_for("document.show", document_id=document_id))

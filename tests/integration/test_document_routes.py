@@ -365,6 +365,40 @@ class TestDocumentDownloadRoute:
         assert response.status_code == 302
         # Should redirect with error message
 
+    def test_download_relative_path(
+        self, auth_client, sample_data, app, tmp_path, monkeypatch
+    ):
+        """Relative file_path (as stored by the upload) is served from the CWD."""
+        from app.models import Document
+
+        monkeypatch.chdir(tmp_path)
+        rel = Path("uploads") / "uni" / "test.pdf"
+        rel.parent.mkdir(parents=True)
+        rel.write_bytes(b"%PDF-1.4 relative")
+
+        submission = Submission(
+            enrollment_id=sample_data["enrollment_id"],
+            submission_type="document",
+            status="submitted",
+        )
+        db.session.add(submission)
+        db.session.flush()
+
+        document = Document(
+            submission_id=submission.id,
+            filename="test.pdf",
+            original_filename="test.pdf",
+            file_path=str(rel),
+            file_type="pdf",
+            file_size=17,
+        )
+        db.session.add(document)
+        db.session.commit()
+
+        response = auth_client.get(f"/documents/{document.id}/download")
+        assert response.status_code == 200
+        assert response.data == b"%PDF-1.4 relative"
+
 
 class TestDocumentDeleteRoute:
     """Tests for document deletion route."""

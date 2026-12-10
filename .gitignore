@@ -118,3 +118,7 @@ coverage.json
 
 # Data exports (never commit member/student data)
 *member_export*.csv
+
+# Lokale MCP-Konfiguration mit API-Key - nie committen (2026-12-10:
+# der fruehere Key lag oeffentlich im Repo und ist ungueltig)
+.mcp.json
